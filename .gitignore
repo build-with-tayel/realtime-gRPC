@@ -7,3 +7,5 @@ TestResults/
 .env
 .env.local
 appsettings.Local.json
+node_modules/
+.expo/

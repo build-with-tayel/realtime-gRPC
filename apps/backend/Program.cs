@@ -1,10 +1,19 @@
 using System.Text.Json.Serialization;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
+using OrderTracker.Contracts.Health;
 using OrderTracker.Endpoints.Orders;
 using OrderTracker.Interfaces.Orders;
 using OrderTracker.OpenApi;
 using OrderTracker.Services.Orders;
 
 var builder = WebApplication.CreateBuilder(args);
+
+string? applicationInsightsConnectionString = builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"];
+if (!string.IsNullOrWhiteSpace(applicationInsightsConnectionString))
+{
+    builder.Services.AddOpenTelemetry().UseAzureMonitor(options =>
+        options.ConnectionString = applicationInsightsConnectionString);
+}
 
 builder.Services.AddGrpc().AddJsonTranscoding();
 builder.Services.AddOpenApi(options =>
@@ -27,6 +36,11 @@ if (app.Environment.IsDevelopment() || app.Environment.IsStaging())
 
 app.UseGrpcWeb();
 app.MapGrpcService<OrderStreamingService>().EnableGrpcWeb();
+app.MapGet("/health", () => TypedResults.Ok(new HealthResponse("Healthy")))
+    .WithName("GetHealth")
+    .WithSummary("Check API health")
+    .WithTags("Health")
+    .Produces<HealthResponse>(StatusCodes.Status200OK);
 app.MapCreateOrderEndpoint();
 app.MapGetOrderEndpoint();
 app.MapAdvanceOrderEndpoint();
