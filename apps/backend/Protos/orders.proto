@@ -4,6 +4,7 @@ package ordertracker.v1;
 option csharp_namespace = "OrderTracker.Contracts.Grpc";
 
 import "google/protobuf/timestamp.proto";
+import "google/api/annotations.proto";
 
 enum OrderStatus {
   ORDER_STATUS_UNSPECIFIED = 0;
@@ -20,10 +21,20 @@ message OrderSnapshot {
   int64 version = 4;
 }
 
+message GetOrderRequest {
+  string order_id = 1;
+}
+
 message WatchOrderRequest {
   string order_id = 1;
 }
 
 service OrderStreaming {
+  // Retrieve the current protobuf snapshot via gRPC or HTTP JSON.
+  rpc GetOrder(GetOrderRequest) returns (OrderSnapshot) {
+    option (google.api.http) = { get: "/grpc/orders/{order_id}" };
+  }
+
+  // Sends the current snapshot, newer versions, and completes on delivery.
   rpc WatchOrder(WatchOrderRequest) returns (stream OrderSnapshot);
 }

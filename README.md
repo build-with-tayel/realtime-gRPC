@@ -29,17 +29,38 @@ curl -X POST http://localhost:5067/orders
 Watch the returned ID using [grpcurl](https://github.com/fullstorydev/grpcurl):
 
 ```sh
-grpcurl -plaintext -import-path apps/backend/Protos -proto orders.proto \
+grpcurl -plaintext -import-path apps/backend/Protos \
+  -import-path "$HOME/.nuget/packages/microsoft.aspnetcore.grpc.jsontranscoding/11.0.1/content/protos" \
+  -proto orders.proto \
   -d '{"orderId":"ORD-0001"}' localhost:5068 ordertracker.v1.OrderStreaming/WatchOrder
 ```
 
-In another terminal, advance the order three times.
+Open [Swagger UI](http://localhost:5067/swagger/index.html) and execute `POST /orders/{id}/advance` three times with the same ID. Alternatively, run this command three times in another terminal.
 
 ```sh
 curl -X POST http://localhost:5067/orders/ORD-0001/advance
 ```
 
 The stream sends the current snapshot immediately, followed by each newer version. It completes when the order is delivered. Each subscriber has a bounded snapshot queue, and cancellation releases its subscription.
+
+## OpenAPI and JSON transcoding
+
+- Swagger UI: `http://localhost:5067/swagger/index.html`
+- OpenAPI document: `http://localhost:5067/openapi/v1.json`
+- Transcoded unary RPC: `GET /grpc/orders/{order_id}`
+
+The unary `GetOrder` RPC returns the protobuf snapshot as JSON through its annotated HTTP route. Native gRPC and gRPC-Web continue to use protobuf frames for `WatchOrder`. OpenAPI and Swagger UI are available in Development and Staging.
+
+.NET 11 deprecated the experimental gRPC Swagger package. This project uses built-in OpenAPI with Swagger UI and explicitly describes the transcoded route. See the [ASP.NET Core deprecation issue](https://github.com/dotnet/aspnetcore/issues/67134).
+
+## Backend tests
+
+```sh
+dotnet test apps/backend/OrderTracker.sln
+dotnet format apps/backend/OrderTracker.sln --verify-no-changes
+```
+
+Tests cover protobuf status, version and timestamp mapping, streamed updates, successful completion, missing orders and cancellation cleanup.
 
 ## Expo compatibility spike
 
