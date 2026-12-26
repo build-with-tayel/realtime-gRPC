@@ -11,6 +11,7 @@ public static class AdvanceOrderEndpoint
         endpoints.MapPost("/orders/{id}/advance", AdvanceOrder)
             .WithName("AdvanceOrder")
             .WithSummary("Advance an order")
+            .WithDescription("Advances the order one step and publishes its new version to active WatchOrder streams. Delivered orders retain their final version.")
             .WithTags("Orders")
             .Produces<Order>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -22,6 +23,6 @@ public static class AdvanceOrderEndpoint
     {
         return store.TryAdvance(id, out Order? order, out _) && order is not null
             ? TypedResults.Ok(order)
-            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Order not found");
+            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Order not found", detail: $"No order with ID '{id}' exists.");
     }
 }

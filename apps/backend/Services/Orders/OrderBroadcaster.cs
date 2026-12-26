@@ -8,6 +8,14 @@ public sealed class OrderBroadcaster
     private readonly object _gate = new();
     private readonly Dictionary<string, HashSet<Channel<Order>>> _subscribers = new();
 
+    public int GetSubscriberCount(string orderId)
+    {
+        lock (_gate)
+        {
+            return _subscribers.TryGetValue(orderId, out var subscribers) ? subscribers.Count : 0;
+        }
+    }
+
     public OrderSubscription Subscribe(string orderId)
     {
         var channel = Channel.CreateBounded<Order>(new BoundedChannelOptions(64)

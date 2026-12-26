@@ -13,7 +13,12 @@
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
       "console": "integratedTerminal",
-      "justMyCode": true
+      "justMyCode": true,
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(http://localhost:5067)",
+        "uriFormat": "%s/swagger"
+      }
     }
   ]
 }
