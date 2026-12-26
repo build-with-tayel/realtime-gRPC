@@ -3,7 +3,7 @@ using OrderTracker.Models.Orders;
 
 namespace OrderTracker.Services.Orders;
 
-public sealed class OrderBroadcaster
+public sealed class OrderBroadcaster(ILogger<OrderBroadcaster> logger)
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, HashSet<Channel<Order>>> _subscribers = new();
@@ -33,6 +33,7 @@ public sealed class OrderBroadcaster
             }
 
             subscribers.Add(channel);
+            logger.LogInformation("Order {OrderId} stream opened. Subscribers: {SubscriberCount}", orderId, subscribers.Count);
         }
 
         return new OrderSubscription(channel.Reader, () => Unsubscribe(orderId, channel));
@@ -59,6 +60,7 @@ public sealed class OrderBroadcaster
             var subscribers = _subscribers[orderId];
             subscribers.Remove(channel);
             channel.Writer.TryComplete();
+            logger.LogInformation("Order {OrderId} stream closed. Subscribers: {SubscriberCount}", orderId, subscribers.Count);
 
             if (subscribers.Count == 0)
             {
