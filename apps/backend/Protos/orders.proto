@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package ordertracker.v1;
+option csharp_namespace = "OrderTracker.Contracts.Grpc";
+
+import "google/protobuf/timestamp.proto";
+
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_PLACED = 1;
+  ORDER_STATUS_PREPARING = 2;
+  ORDER_STATUS_ON_THE_WAY = 3;
+  ORDER_STATUS_DELIVERED = 4;
+}
+
+message OrderSnapshot {
+  string id = 1;
+  OrderStatus status = 2;
+  google.protobuf.Timestamp updated_at = 3;
+  int64 version = 4;
+}
+
+message WatchOrderRequest {
+  string order_id = 1;
+}
+
+service OrderStreaming {
+  rpc WatchOrder(WatchOrderRequest) returns (stream OrderSnapshot);
+}
