@@ -2,6 +2,22 @@
 
 An educational order tracker demonstrating server-streaming gRPC with ASP.NET Core and Protocol Buffers.
 
+## Architecture
+
+gRPC defines remote procedure calls and their messages in a `.proto` contract. Native gRPC uses HTTP/2 and binary Protocol Buffers. The server can send multiple messages on a single RPC, so the client receives status changes as they occur.
+
+```mermaid
+flowchart LR
+    Swagger["Swagger / REST"] --> API["ASP.NET Core order API"]
+    API --> Store["In-memory order store"]
+    Store --> Broadcaster["Per-order broadcaster"]
+    Broadcaster --> Stream["WatchOrder RPC"]
+    Stream -->|"HTTP/2 + protobuf"| Terminal["grpcurl"]
+    Stream -->|"gRPC-Web + protobuf"| Mobile["Expo + Connect-ES"]
+```
+
+The order contract lives in [orders.proto](apps/backend/Protos/orders.proto). The generated mobile client consumes the same schema, and the gRPC-Web middleware adapts HTTP/1.1 requests to the same RPC implementation.
+
 ## Backend
 
 Requires .NET SDK 11.0.101 (or a later patch of the same feature band).
@@ -19,6 +35,27 @@ Development listeners:
 | `http://localhost:5068` | HTTP/2 native gRPC |
 
 ## Try the stream
+
+The demo uses these four states and monotonically increasing versions.
+
+```mermaid
+sequenceDiagram
+    participant Client as Expo or grpcurl
+    participant API as Order API
+    participant Store as Order store
+    Client->>API: POST /orders
+    API->>Store: Create order
+    API-->>Client: Placed, v0
+    Client->>API: WatchOrder(order_id)
+    API-->>Client: Placed, v0
+    loop Preparing, OnTheWay, Delivered
+        Note over API: Advance via Swagger
+        API->>Store: Advance and publish
+        API-->>Client: New protobuf snapshot
+    end
+    API-->>Client: Stream complete
+```
+
 
 Create an order:
 
@@ -52,6 +89,18 @@ The stream sends the current snapshot immediately, followed by each newer versio
 The unary `GetOrder` RPC returns the protobuf snapshot as JSON through its annotated HTTP route. Native gRPC and gRPC-Web continue to use protobuf frames for `WatchOrder`. OpenAPI and Swagger UI are available in Development and Staging.
 
 .NET 11 deprecated the experimental gRPC Swagger package. This project uses built-in OpenAPI with Swagger UI and explicitly describes the transcoded route. See the [ASP.NET Core deprecation issue](https://github.com/dotnet/aspnetcore/issues/67134).
+
+## Repeatable smoke tests
+
+With the API running, install [grpcurl](https://github.com/fullstorydev/grpcurl) or use the versioned installer:
+
+```sh
+bash scripts/install-grpcurl.sh /tmp/realtime-grpcurl
+GRPCURL=/tmp/realtime-grpcurl/grpcurl bash scripts/grpc-smoke.sh
+node scripts/grpc-web-smoke.mjs
+```
+
+The native smoke test creates an order, opens WatchOrder, waits for each snapshot before advancing and asserts exactly four versions followed by successful completion. The gRPC-Web smoke checks incremental binary frame delivery and the final gRPC status trailer.
 
 ## Backend tests
 
@@ -120,3 +169,30 @@ bicep build-params infra/staging.bicepparam --stdout
 Cloud deployments are disabled for now. Verify the .NET 11 runtime availability, pricing and Azure what-if output before deployment.
 
 Reference: [Configure gRPC on Azure App Service](https://learn.microsoft.com/azure/app-service/configure-grpc).
+
+## Trade-offs
+
+| Aspect | Benefit or limitation |
+| --- | --- |
+| Wire efficiency | Binary protobuf uses compact field tags and typed values. HTTP/2 multiplexes multiple RPCs over one connection. Actual savings depend on message size and compression. |
+| Latency | One streaming RPC delivers updates on change, eliminating repeated short-poll requests. |
+| Schema | Generated clients make message types explicit. Maintain field numbers and compatible schema changes. |
+| Client support | Native gRPC requires an HTTP/2-capable transport. Expo uses gRPC-Web with streaming Fetch and generated descriptors. |
+| Tooling | Protobuf code generation, grpcurl and HTTP/2-aware hosting add setup compared with JSON APIs. Swagger covers REST and the transcoded unary RPC. |
+| Scaling | One subscription queue per order watcher uses bounded memory. Multiple API instances need shared order state and distributed event delivery. |
+| Delivery | A reconnect receives the latest snapshot. Version checks prevent older updates from replacing newer state. Durable event replay would require a persistent event log. |
+| Transport | gRPC-Web supports unary and server-streaming calls. Native gRPC also supports client-streaming and bidirectional RPCs. |
+
+For a simple one-way JSON feed, SSE can be easier to integrate. gRPC is a strong fit when a shared typed contract and efficient cross-service streaming are important.
+
+See [ADR 001](docs/adr-001-use-grpc-streaming.md).
+
+## CI and deployment
+
+Pull requests targeting dev, staging and prod validate title, description and promotion path. CI runs backend formatting, Release build, xUnit tests, native gRPC and gRPC-Web smoke tests, NuGet audit, mobile lint/typecheck/Expo Doctor, generated protobuf checks, iOS/Android bundles, npm audit and Bicep compilation.
+
+Mobile audit reports moderate advisories and fails on high or critical severity. The deployment entry points are disabled. See [Azure deployment preparation](docs/azure-deployment.md) for OIDC setup, what-if, pricing and the activation process.
+
+## Video recording
+
+Demo sequence: start the backend and mobile app, create an order, open the native stream with grpcurl, advance the order in Swagger and show the mobile progress changing in real time. Finish by showing the delivered state, completed stream and zero subscriber count in the backend log.

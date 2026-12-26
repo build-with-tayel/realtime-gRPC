@@ -1,7 +1,8 @@
 // Run with Node.js 22+ while the backend is running.
 const baseUrl = process.env.API_URL ?? 'http://localhost:5067';
+const signal = AbortSignal.timeout(45000);
 
-const created = await fetch(`${baseUrl}/orders`, { method: 'POST' });
+const created = await fetch(`${baseUrl}/orders`, { method: 'POST', signal });
 if (!created.ok) throw new Error(`Create failed: ${created.status}`);
 const order = await created.json();
 
@@ -20,7 +21,7 @@ const response = await fetch(`${baseUrl}/ordertracker.v1.OrderStreaming/WatchOrd
     'x-grpc-web': '1',
   },
   body: frame,
-  signal: AbortSignal.timeout(15000),
+  signal,
 });
 if (!response.ok || !response.body) throw new Error(`Watch failed: ${response.status}`);
 
@@ -45,7 +46,7 @@ for await (const chunk of response.body) {
 
     // Advance only after receiving a frame to verify incremental streaming.
     if (snapshots < 4) {
-      const advanced = await fetch(`${baseUrl}/orders/${order.id}/advance`, { method: 'POST' });
+      const advanced = await fetch(`${baseUrl}/orders/${order.id}/advance`, { method: 'POST', signal });
       if (!advanced.ok) throw new Error(`Advance failed: ${advanced.status}`);
     }
   }
