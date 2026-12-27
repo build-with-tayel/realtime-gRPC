@@ -2,6 +2,21 @@
 
 An educational order tracker demonstrating server-streaming gRPC with ASP.NET Core and Protocol Buffers.
 
+gRPC is a remote procedure call (RPC) framework that uses HTTP/2 for native transport and Protocol Buffers (Protobuf) by default for service contracts and binary message serialization. It supports unary calls and client, server and bidirectional streaming, enabling strongly typed communication between services and compatible clients.
+
+## Real-time series
+
+Follow the same order-tracking demo across eight techniques.
+
+- [01 · Short polling](https://github.com/build-with-tayel/realtime-short-polling/blob/dev/README.md)
+- [02 · Long polling](https://github.com/build-with-tayel/realtime-long-polling/blob/dev/README.md)
+- [03 · Server-Sent Events](https://github.com/build-with-tayel/realtime-sse/blob/dev/README.md)
+- [04 · WebSockets](https://github.com/build-with-tayel/realtime-websockets/blob/dev/README.md)
+- [05 · SignalR](https://github.com/build-with-tayel/realtime-signalr/blob/dev/README.md)
+- [06 · Azure Web PubSub](https://github.com/build-with-tayel/realtime-managed-pubsub/blob/dev/README.md)
+- **07 · gRPC streaming (current)**
+- [08 · WebTransport](https://github.com/build-with-tayel/realtime-web-transport/blob/dev/README.md)
+
 ## Architecture
 
 gRPC defines remote procedure calls and their messages in a `.proto` contract. Native gRPC uses HTTP/2 and binary Protocol Buffers. The server can send multiple messages on a single RPC, so the client receives status changes as they occur.
@@ -170,20 +185,64 @@ Cloud deployments are disabled for now. Verify the .NET 11 runtime availability,
 
 Reference: [Configure gRPC on Azure App Service](https://learn.microsoft.com/azure/app-service/configure-grpc).
 
-## Trade-offs
+## Trade-offs and comparison
 
-| Aspect | Benefit or limitation |
-| --- | --- |
-| Wire efficiency | Binary protobuf uses compact field tags and typed values. HTTP/2 multiplexes multiple RPCs over one connection. Actual savings depend on message size and compression. |
-| Latency | One streaming RPC delivers updates on change, eliminating repeated short-poll requests. |
-| Schema | Generated clients make message types explicit. Maintain field numbers and compatible schema changes. |
-| Client support | Native gRPC requires an HTTP/2-capable transport. Expo uses gRPC-Web with streaming Fetch and generated descriptors. |
-| Tooling | Protobuf code generation, grpcurl and HTTP/2-aware hosting add setup compared with JSON APIs. Swagger covers REST and the transcoded unary RPC. |
-| Scaling | One subscription queue per order watcher uses bounded memory. Multiple API instances need shared order state and distributed event delivery. |
-| Delivery | A reconnect receives the latest snapshot. Version checks prevent older updates from replacing newer state. Durable event replay would require a persistent event log. |
-| Transport | gRPC-Web supports unary and server-streaming calls. Native gRPC also supports client-streaming and bidirectional RPCs. |
+### Pros
 
-For a simple one-way JSON feed, SSE can be easier to integrate. gRPC is a strong fit when a shared typed contract and efficient cross-service streaming are important.
+| Advantage | What it means |
+|---|---|
+| High performance and compact payloads | Binary Protobuf encoding can reduce message sizes and serialization overhead compared with JSON or XML. HTTP/2 supports multiplexed RPCs, header compression and connection reuse. Actual performance depends on the payload, implementation and network. |
+| First-class streaming | Native gRPC supports unary, server-streaming, client-streaming and bidirectional RPCs. Multiple RPCs can share an HTTP/2 connection, and streaming delivers messages incrementally. |
+| Strict contracts and code generation | Shared `.proto` schemas define service methods and typed messages. Generated client and server code supports languages such as C#, Go, Java, Python, C++ and JavaScript, helping catch type mismatches during development. |
+| RPC lifecycle and security | gRPC supports configurable deadlines, cancellation, status codes, interceptors and TLS-secured channels. Applications can integrate authentication, tracing and retry policies into the RPC lifecycle. |
+
+See [gRPC core concepts](https://grpc.io/docs/what-is-grpc/core-concepts/), [deadlines](https://grpc.io/docs/guides/deadlines/) and [ASP.NET Core performance guidance](https://learn.microsoft.com/en-us/aspnet/core/grpc/performance).
+
+### Cons
+
+| Disadvantage | What it means |
+|---|---|
+| Limited native browser support | Browser networking APIs lack the transport controls needed for native gRPC. gRPC-Web middleware or a translating proxy enables unary and server-streaming calls, with client-streaming and bidirectional streaming unavailable through gRPC-Web. |
+| Binary payloads and additional tooling | Protobuf messages require schema-aware decoding. Tools such as grpcurl, generated clients or JSON transcoding help inspect and invoke RPCs. Standard curl requests are convenient for the demo's REST and transcoded unary endpoints. |
+| Schema management and learning curve | Teams must maintain shared contracts, code generation and backward-compatible schema evolution. Field numbers and types require careful management across independently deployed services. |
+| Proxy, load-balancer and caching complexity | Native gRPC requires compatible HTTP/2 infrastructure. Connection-level load balancing can concentrate multiplexed calls on one server, while gRPC-aware proxies or client-side balancing distribute calls across endpoints. Long-lived streams stay on their selected endpoint. Ordinary REST caching patterns do not readily apply. |
+
+See [gRPC-Web in ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/grpc/grpcweb), [gRPC versus HTTP APIs](https://learn.microsoft.com/en-us/aspnet/core/grpc/comparison) and [client-side load balancing](https://learn.microsoft.com/en-us/aspnet/core/grpc/loadbalancing).
+
+### RPC streaming modes
+
+| Mode | Client sends | Server returns | Example |
+|---|---|---|---|
+| Unary | One request | One response | Read an order using `GetOrder`. |
+| Server streaming | One request | A stream of responses | Subscribe to order updates using `WatchOrder`. |
+| Client streaming | A stream of requests | One response | Upload batches of telemetry and receive a summary. |
+| Bidirectional streaming | A stream of requests | An independent stream of responses | Exchange real-time messages between services. |
+
+This demo implements unary and server-streaming RPCs. The Expo client uses gRPC-Web with streaming Fetch, while grpcurl uses native gRPC over HTTP/2.
+
+### Connection and recovery trade-offs
+
+| Technique | Delivery model | Application responsibility |
+|---|---|---|
+| Short polling | Repeated HTTP requests | Polling interval and version checks |
+| Long polling | Held HTTP requests | Timeout, cancellation and renewed requests |
+| SSE | One-way HTTP event stream | Event parsing, reconnect and recovery |
+| WebSockets | Bidirectional messages | Message protocol, subscriptions and reconnect |
+| SignalR | Hub calls and events | Groups, authorization and recovery |
+| Azure Web PubSub | Managed broker fan-out | Token negotiation, publishing and recovery |
+| gRPC streaming | Typed messages over a streaming RPC | Schema compatibility, subscription lifecycle and stream recovery |
+
+Each order watcher in this demo has a bounded snapshot queue. With 1,000 clients tracking three orders each, there would be about 3,000 active streaming RPCs. Native HTTP/2 can multiplex streams on shared connections, subject to concurrency limits. The physical connection count depends on the transport, client and hosting path.
+
+On reconnect, the client receives the current snapshot and ignores older versions. Cancellation releases the subscription. Multiple backend instances require shared order state and distributed event delivery. Durable replay requires a persistent event log.
+
+### When to use gRPC
+
+- Internal microservice communication across different programming languages.
+- Typed service contracts and efficient binary payloads for high-throughput RPC APIs.
+- Low-latency streaming pipelines, telemetry ingestion and continuous service-to-service updates.
+
+For simple CRUD or public browser-facing APIs, REST/JSON is often easier to adopt. For one-way browser feeds, [SSE](https://github.com/build-with-tayel/realtime-sse/blob/dev/README.md) provides a simpler streaming model.
 
 See [ADR 001](docs/adr-001-use-grpc-streaming.md).
 
